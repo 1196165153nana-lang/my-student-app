@@ -657,7 +657,7 @@ elif st.session_state["menu_choice"] == "录入":
             old_c = edit_target["学习内容"]
             old_h = float(edit_target["课时"])
             old_d = edit_target["dt_obj"].date()
-            idx_c = LEARN_CONTENTS.index(old_content) if (old_content := old_c) in LEARN_CONTENTS else 0
+            idx_c = LEARN_CONTENTS.index(old_c) if old_c in LEARN_CONTENTS else 0
             idx_h = HOURS_OPTIONS.index(old_h) if old_h in HOURS_OPTIONS else 1
             new_d = st.date_input("修改上课日期", value=old_d, key="edit_in_newdate")
             new_c = st.selectbox("修改学习内容", LEARN_CONTENTS, index=idx_c, key="edit_in_content")
