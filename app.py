@@ -410,7 +410,7 @@ div[data-testid="stDataFrame"] td {
 """, unsafe_allow_html=True)
 
 st.markdown('<p class="brand-title">🐟 FishTeacher</p>', unsafe_allow_html=True)
-st.markdown('<p class="brand-desc">掌上拇指便捷管理</p>', unsafe_allow_html=True)
+st.markdown('<p class="brand-desc">🐟掌上拇指便捷管理</p>', unsafe_allow_html=True)
 
 def back_home():
     st.session_state["menu_choice"] = "首页"
