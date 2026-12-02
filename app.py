@@ -33,18 +33,19 @@ if "undo_cache" not in st.session_state:
 # -------------------------- 2. 核心工具函数 --------------------------
 
 def get_tenant_access_token():
-    url = "[https://open.feishu.cn/open-apis/auth/v3/tenant_access_token/internal](https://open.feishu.cn/open-apis/auth/v3/tenant_access_token/internal)"
+    url = "https://open.feishu.cn/open-apis/auth/v3/tenant_access_token/internal"
     try:
         r = requests.post(url, json={"app_id": APP_ID, "app_secret": APP_SECRET}, timeout=10)
         return r.json().get("tenant_access_token")
     except Exception as e:
         print(f"获取token失败:{e}")
         return None
+
 def fetch_feishu_data(table_id):
     token = get_tenant_access_token()
     if not token:
         return pd.DataFrame()
-    url = f"[https://open.feishu.cn/open-apis/bitable/v1/apps/%7BAPP_TOKEN%7D/tables/%7Btable_id%7D/records?page_size=500](https://open.feishu.cn/open-apis/bitable/v1/apps/%7BAPP_TOKEN%7D/tables/%7Btable_id%7D/records?page_size=500)"
+    url = f"https://open.feishu.cn/open-apis/bitable/v1/apps/{APP_TOKEN}/tables/{table_id}/records?page_size=500"
     headers = {"Authorization": f"Bearer {token}"}
     try:
         r = requests.get(url, headers=headers, timeout=15)
@@ -60,9 +61,10 @@ def fetch_feishu_data(table_id):
     except Exception as e:
         print(f"拉取数据异常:{e}")
         return pd.DataFrame()
+
 def add_feishu_record(table_id, fields):
     token = get_tenant_access_token()
-    url = f"[https://open.feishu.cn/open-apis/bitable/v1/apps/{APP_TOKEN}/tables/{table_id}/records](https://open.feishu.cn/open-apis/bitable/v1/apps/%7BAPP_TOKEN%7D/tables/%7Btable_id%7D/records)"
+    url = f"https://open.feishu.cn/open-apis/bitable/v1/apps/{APP_TOKEN}/tables/{table_id}/records"
     headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
     forbidden = ["record_id", "显示日期", "标签", "小计", "单价", "分类", "dt", "月份", "学习日期_dt", "dt_obj", "统计课型", "序号", "总课时(h)", "上课日期", "日期文字"]
     clean_f = {k: v for k, v in fields.items() if k not in forbidden}
@@ -75,18 +77,20 @@ def add_feishu_record(table_id, fields):
     except Exception as e:
         print(f"新增记录异常:{e}")
         return {"code": -1}
+
 def update_feishu_record(table_id, record_id, fields):
     token = get_tenant_access_token()
-    url = f"[https://open.feishu.cn/open-apis/bitable/v1/apps/%7BAPP_TOKEN%7D/tables/%7Btable_id%7D/records/%7Brecord_id%7D](https://open.feishu.cn/open-apis/bitable/v1/apps/%7BAPP_TOKEN%7D/tables/%7Btable_id%7D/records/%7Brecord_id%7D)"
+    url = f"https://open.feishu.cn/open-apis/bitable/v1/apps/{APP_TOKEN}/tables/{table_id}/records/{record_id}"
     headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
     try:
         r = requests.put(url, headers=headers, json={"fields": fields}, timeout=12)
         return r.json()
     except:
         return {"code": -1}
+
 def delete_feishu_record(table_id, record_id):
     token = get_tenant_access_token()
-    url = f"[https://open.feishu.cn/open-apis/bitable/v1/apps/%7BAPP_TOKEN%7D/tables/%7Btable_id%7D/records/%7Brecord_id%7D](https://open.feishu.cn/open-apis/bitable/v1/apps/%7BAPP_TOKEN%7D/tables/%7Btable_id%7D/records/%7Brecord_id%7D)"
+    url = f"https://open.feishu.cn/open-apis/bitable/v1/apps/{APP_TOKEN}/tables/{table_id}/records/{record_id}"
     headers = {"Authorization": f"Bearer {token}"}
     try:
         r = requests.delete(url, headers=headers, timeout=12)
@@ -118,11 +122,13 @@ def get_unit_price(content):
         return 40
     #兜底
     return 40
+
 def generate_wechat_msg(name, review_date, learn_dates):
     rv_date_str = review_date.strftime("%m月%d日")
     sorted_ln = sorted(list(set(learn_dates)))
     ln_dates_str = "\n".join([datetime.datetime.strptime(d, "%Y-%m-%d").strftime("%m月%d日单词学习内容") for d in sorted_ln])
     return f"【21天抗遗忘单词复习提醒】\n\n{rv_date_str}复习内容为：\n\n{ln_dates_str}\n\n请{name}同学抽出时间复习 巩固单词印象 加油哦💪期待下次的课堂哦"
+
 def execute_undo():
     cache = st.session_state.get("undo_cache")
     if not (isinstance(cache, dict) and "action" in cache):
@@ -161,14 +167,12 @@ st.markdown("""
 
 # 修正：去除重复标题，只保留一套
 
-st.markdown('
-
+st.markdown("""
 🐟 FishTeacher
+""", unsafe_allow_html=True)
+st.markdown("""掌上拇指便捷管理
+""", unsafe_allow_html=True)
 
-', unsafe_allow_html=True)
-st.markdown('掌上拇指便捷管理
-
-', unsafe_allow_html=True)
 def back_home():
     st.session_state['menu_choice'] = "首页"
     st.rerun()
@@ -653,44 +657,43 @@ elif st.session_state['menu_choice'] == "wordflow":
     st.divider()
     st.subheader("一、跟读带读环节")
     st.markdown("""
-
 1. 教练正常速度带读1遍英文，学生跟读1遍英文
 2. 教练快速有节奏带读3遍英文，学生快速跟读3遍英文
 3. 教练带读1遍英文(同时点击空白显示中文)，学生跟读英+中；快速带读2英+1中，学生跟读2英+1中
 4. 教练读英文，用手挡住英文，学生说出1遍英文+1遍中文
 """)
- st.subheader("二、上去下来学新｜向上复习旧单词，往下学习新单词")
- st.markdown("""> 
+    st.subheader("二、上去下来学新｜向上复习旧单词，往下学习新单词")
+    st.markdown("""
 > 以1组5个单词为示例：**学1→学2→复1、2→学3→复2、1、2、3→学4→复3、2、1、2、3、4→学5**
-> """)
->  st.subheader("三、五上三下二上（学到第5个单词的复习逻辑）")
->  st.markdown("**54345，212**：从第五个往上复习到第三个单词，再下回到第五个单词；再从第二个单词往上复习，再回到第二个")
->  st.subheader("四、总复习（1‑5，5‑1）")
->  st.markdown("能多快有多快；教练点击单词空白带读英文，学生说出英文+中文")
->  st.subheader("五、听音识单词（1‑5，5‑1）")
->  st.markdown("学生闭上眼睛，播放单词发音，学生说出英文和中文，**教练不带读**")
->  st.subheader("六、模拟剪纸条（2分钟完成，动作流畅快速）")
->  st.markdown("""
-> 学生说出一两个字的时候，就准备下一个单词，加快衔接速度。
-> 📝备注：遇到学生不熟悉的单词：教练带读2遍英文 +1遍中文，同时点击空白显示中文
-> 🔁循环规则
+""")
+    st.subheader("三、五上三下二上（学到第5个单词的复习逻辑）")
+    st.markdown("**54345，212**：从第五个往上复习到第三个单词，再下回到第五个单词；再从第二个单词往上复习，再回到第二个")
+    st.subheader("四、总复习（1‑5，5‑1）")
+    st.markdown("能多快有多快；教练点击单词空白带读英文，学生说出英文+中文")
+    st.subheader("五、听音识单词（1‑5，5‑1）")
+    st.markdown("学生闭上眼睛，播放单词发音，学生说出英文和中文，**教练不带读**")
+    st.subheader("六、模拟剪纸条（2分钟完成，动作流畅快速）")
+    st.markdown("""
+学生说出一两个字的时候，就准备下一个单词，加快衔接速度。
+📝备注：遇到学生不熟悉的单词：教练带读2遍英文 +1遍中文，同时点击空白显示中文
+🔁循环规则
 
 - **组内循环**：5个单词为一组，本组全部学完，单词剪给学生
 - **组组循环**：学完第2组，第1+2组合并；学完第3组，1+2+3组合并
 - **章循环**：9组合计45个单词全部学完，全部混组，一整章单词给到学生
 """)
-  st.subheader("七、学后检测")
-  st.markdown("""
+    st.subheader("七、学后检测")
+    st.markdown("""
 全部打勾，学生快速说出英文+中文。
-遇到不熟悉、翻译错误单词：点出中文，带读两遍英文一遍中文。> 
-> ⚠️重点：学后检测依旧不熟 = 没有掌握，需要记录后台重新学习。
-> """)
->   st.divider()
->   st.subheader("📌课堂反馈评语（直接复制）")
->   c1,c2 = st.columns(2)
->   with c1:
->       st.code("本节课新词学习效率高，复习检测也没有遗忘，能力很强。", language=None)
->       st.code("复习整体掌握扎实，原有能力保持稳定，继续坚持巩固。", language=None)
->   with c2:
->       st.code("本节课复习反馈良好，已学内容无明显遗忘，维持现有节奏稳步积累。", language=None)
->       st.code("部分单词熟练度不足，标记待复习，后续课堂重点复盘巩固。", language=None)
+遇到不熟悉、翻译错误单词：点出中文，带读两遍英文一遍中文。
+⚠️重点：学后检测依旧不熟 = 没有掌握，需要记录后台重新学习。
+""")
+    st.divider()
+    st.subheader("📌课堂反馈评语（直接复制）")
+    c1,c2 = st.columns(2)
+    with c1:
+        st.code("本节课新词学习效率高，复习检测也没有遗忘，能力很强。", language=None)
+        st.code("复习整体掌握扎实，原有能力保持稳定，继续坚持巩固。", language=None)
+    with c2:
+        st.code("本节课复习反馈良好，已学内容无明显遗忘，维持现有节奏稳步积累。", language=None)
+        st.code("部分单词熟练度不足，标记待复习，后续课堂重点复盘巩固。", language=None)
