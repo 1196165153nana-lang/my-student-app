@@ -40,7 +40,6 @@ def get_tenant_access_token():
     except Exception as e:
         print(f"获取token失败:{e}")
         return None
-
 def fetch_feishu_data(table_id):
     token = get_tenant_access_token()
     if not token:
@@ -61,7 +60,6 @@ def fetch_feishu_data(table_id):
     except Exception as e:
         print(f"拉取数据异常:{e}")
         return pd.DataFrame()
-
 def add_feishu_record(table_id, fields):
     token = get_tenant_access_token()
     url = f"https://open.feishu.cn/open-apis/bitable/v1/apps/{APP_TOKEN}/tables/{table_id}/records"
@@ -77,7 +75,6 @@ def add_feishu_record(table_id, fields):
     except Exception as e:
         print(f"新增记录异常:{e}")
         return {"code": -1}
-
 def update_feishu_record(table_id, record_id, fields):
     token = get_tenant_access_token()
     url = f"https://open.feishu.cn/open-apis/bitable/v1/apps/{APP_TOKEN}/tables/{table_id}/records/{record_id}"
@@ -87,7 +84,6 @@ def update_feishu_record(table_id, record_id, fields):
         return r.json()
     except:
         return {"code": -1}
-
 def delete_feishu_record(table_id, record_id):
     token = get_tenant_access_token()
     url = f"https://open.feishu.cn/open-apis/bitable/v1/apps/{APP_TOKEN}/tables/{table_id}/records/{record_id}"
@@ -122,13 +118,11 @@ def get_unit_price(content):
         return 40
     #兜底
     return 40
-
 def generate_wechat_msg(name, review_date, learn_dates):
     rv_date_str = review_date.strftime("%m月%d日")
     sorted_ln = sorted(list(set(learn_dates)))
     ln_dates_str = "\n".join([datetime.datetime.strptime(d, "%Y-%m-%d").strftime("%m月%d日单词学习内容") for d in sorted_ln])
     return f"【21天抗遗忘单词复习提醒】\n\n{rv_date_str}复习内容为：\n\n{ln_dates_str}\n\n请{name}同学抽出时间复习 巩固单词印象 加油哦💪期待下次的课堂哦"
-
 def execute_undo():
     cache = st.session_state.get("undo_cache")
     if not (isinstance(cache, dict) and "action" in cache):
@@ -172,7 +166,6 @@ st.markdown("""
 """, unsafe_allow_html=True)
 st.markdown("""掌上拇指便捷管理
 """, unsafe_allow_html=True)
-
 def back_home():
     st.session_state['menu_choice'] = "首页"
     st.rerun()
@@ -664,7 +657,7 @@ elif st.session_state['menu_choice'] == "wordflow":
 """)
     st.subheader("二、上去下来学新｜向上复习旧单词，往下学习新单词")
     st.markdown("""
-> 以1组5个单词为示例：**学1→学2→复1、2→学3→复2、1、2、3→学4→复3、2、1、2、3、4→学5**
+以1组5个单词为示例：**学1→学2→复1、2→学3→复2、1、2、3→学4→复3、2、1、2、3、4→学5**
 """)
     st.subheader("三、五上三下二上（学到第5个单词的复习逻辑）")
     st.markdown("**54345，212**：从第五个往上复习到第三个单词，再下回到第五个单词；再从第二个单词往上复习，再回到第二个")
