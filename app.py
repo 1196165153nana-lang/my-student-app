@@ -3,6 +3,7 @@ import streamlit as st
 import requests
 import pandas as pd
 import datetime
+import calendar
 import io
 import time
 import random
@@ -25,10 +26,20 @@ HOURS_OPTIONS = [float(x)/2 for x in range(1, 21)]
 STATUS_OPTIONS = ["在读/上课", "停课/休假", "结课/毕业", "更换教练"]
 GRADE_OPTIONS = ["未填写", "小学", "初一", "初二", "初三", "高一", "高二", "高三", "大学", "成人"]
 ANIMAL_EMOJIS = ["🐱", "🐶", "🦊", "🐼", "🐨", "🐯", "🐰", "🦆", "🐸", "🦁"]
+TEMPLATE_MARKER_NAME = "__FISHTEACHER_TEMPLATES__"
+
 if 'menu_choice' not in st.session_state:
     st.session_state['menu_choice'] = "首页"
 if "undo_cache" not in st.session_state:
     st.session_state["undo_cache"] = None
+if "word_template" not in st.session_state:
+    st.session_state["word_template"] = ""
+if "reading_template" not in st.session_state:
+    st.session_state["reading_template"] = ""
+if "sentence_template" not in st.session_state:
+    st.session_state["sentence_template"] = ""
+if "templates_loaded" not in st.session_state:
+    st.session_state["templates_loaded"] = False
 
 # -------------------------- 2. 核心工具函数 --------------------------
 
@@ -40,6 +51,7 @@ def get_tenant_access_token():
     except Exception as e:
         print(f"获取token失败:{e}")
         return None
+
 def fetch_feishu_data(table_id):
     token = get_tenant_access_token()
     if not token:
@@ -60,6 +72,7 @@ def fetch_feishu_data(table_id):
     except Exception as e:
         print(f"拉取数据异常:{e}")
         return pd.DataFrame()
+
 def add_feishu_record(table_id, fields):
     token = get_tenant_access_token()
     url = f"https://open.feishu.cn/open-apis/bitable/v1/apps/{APP_TOKEN}/tables/{table_id}/records"
@@ -75,6 +88,7 @@ def add_feishu_record(table_id, fields):
     except Exception as e:
         print(f"新增记录异常:{e}")
         return {"code": -1}
+
 def update_feishu_record(table_id, record_id, fields):
     token = get_tenant_access_token()
     url = f"https://open.feishu.cn/open-apis/bitable/v1/apps/{APP_TOKEN}/tables/{table_id}/records/{record_id}"
@@ -84,6 +98,7 @@ def update_feishu_record(table_id, record_id, fields):
         return r.json()
     except:
         return {"code": -1}
+
 def delete_feishu_record(table_id, record_id):
     token = get_tenant_access_token()
     url = f"https://open.feishu.cn/open-apis/bitable/v1/apps/{APP_TOKEN}/tables/{table_id}/records/{record_id}"
@@ -96,6 +111,47 @@ def delete_feishu_record(table_id, record_id):
     except Exception as e:
         print(f"删除异常:{e}")
         return {"code":-1}
+
+def safe_float(val, default=0.0):
+    try:
+        if val is None or val == "":
+            return default
+        num = float(val)
+        return default if pd.isna(num) else num
+    except Exception:
+        return default
+
+def load_templates_from_students_df(s_df):
+    if st.session_state["templates_loaded"]:
+        return
+    if not s_df.empty and "姓名" in s_df.columns:
+        matched = s_df[s_df["姓名"] == TEMPLATE_MARKER_NAME]
+        if not matched.empty:
+            row = matched.iloc[0]
+            st.session_state["word_template"] = str(row.get("单词模板", "") or "")
+            st.session_state["reading_template"] = str(row.get("阅读模板", "") or "")
+            st.session_state["sentence_template"] = str(row.get("长难句模板", "") or "")
+    st.session_state["templates_loaded"] = True
+
+def save_templates_to_feishu(word_tpl, reading_tpl, sentence_tpl):
+    st.session_state["word_template"] = word_tpl
+    st.session_state["reading_template"] = reading_tpl
+    st.session_state["sentence_template"] = sentence_tpl
+    s_df = fetch_feishu_data(TABLE_ID_STUDENTS)
+    fields = {
+        "姓名": TEMPLATE_MARKER_NAME,
+        "单词模板": word_tpl,
+        "阅读模板": reading_tpl,
+        "长难句模板": sentence_tpl,
+    }
+    if not s_df.empty and "姓名" in s_df.columns:
+        matched = s_df[s_df["姓名"] == TEMPLATE_MARKER_NAME]
+        if not matched.empty:
+            rec_id = matched.iloc[0]["record_id"]
+            resp = update_feishu_record(TABLE_ID_STUDENTS, rec_id, fields)
+            return resp.get("code") == 0
+    resp = add_feishu_record(TABLE_ID_STUDENTS, fields)
+    return resp.get("code") == 0
 
 # ========= 单价逻辑 =========
 
@@ -118,11 +174,13 @@ def get_unit_price(content):
         return 40
     #兜底
     return 40
+
 def generate_wechat_msg(name, review_date, learn_dates):
     rv_date_str = review_date.strftime("%m月%d日")
     sorted_ln = sorted(list(set(learn_dates)))
     ln_dates_str = "\n".join([datetime.datetime.strptime(d, "%Y-%m-%d").strftime("%m月%d日单词学习内容") for d in sorted_ln])
     return f"【21天抗遗忘单词复习提醒】\n\n{rv_date_str}复习内容为：\n\n{ln_dates_str}\n\n请{name}同学抽出时间复习 巩固单词印象 加油哦💪期待下次的课堂哦"
+
 def execute_undo():
     cache = st.session_state.get("undo_cache")
     if not (isinstance(cache, dict) and "action" in cache):
@@ -195,7 +253,7 @@ st.markdown('<p class="brand-desc">🐟掌上拇指便捷管理</p>', unsafe_all
 def back_home():
     st.session_state["menu_choice"] = "首页"
     st.rerun()
-    
+
 # --- 首页菜单 ---
 
 if st.session_state['menu_choice'] == "首页":
@@ -263,7 +321,6 @@ elif st.session_state['menu_choice'] == "account":
             st.metric("💰 本月总薪资", f"¥{m_df['小计'].sum():,.0f}")
         with col_metric_2:
             st.metric("⌛ 本月总课时", f"{m_df['课时'].sum():.1f} h")
-        # ===== 新增：按单价合并统计（同单价课型合并求和，附带课型名称）=====
         st.markdown("**📊 按单价合并统计**")
         price_group = m_df.groupby("单价").agg(
             总课时=("课时", "sum"),
@@ -380,7 +437,7 @@ elif st.session_state['menu_choice'] == "录入":
     if st.button("🏠 返回主菜单"): back_home()
     st.header("📝快速录课")
     s_df = fetch_feishu_data(TABLE_ID_STUDENTS)
-    active_s = sorted(s_df[s_df['状态'] == "在读/上课"]['姓名'].tolist())
+    active_s = sorted(s_df[s_df['状态'] == "在读/上课"]['姓名'].tolist()) if (not s_df.empty and '状态' in s_df.columns) else []
     st.subheader("📝 新增录课")
     with st.form("in"):
         name = st.selectbox("学生姓名", active_s)
@@ -487,11 +544,22 @@ elif st.session_state['menu_choice'] == "名册":
     if st.button("🏠 返回主菜单"): back_home()
     st.header("👥学生档案")
     s_df = fetch_feishu_data(TABLE_ID_STUDENTS)
+    load_templates_from_students_df(s_df)
+
+    stu_only_df = pd.DataFrame()
+    if not s_df.empty and "姓名" in s_df.columns:
+        stu_only_df = s_df[s_df["姓名"] != TEMPLATE_MARKER_NAME].copy()
+
     with st.expander("➕ 添加新学员", expanded=True):
         with st.form("add"):
             n = st.text_input("姓名")
             grade = st.selectbox("年级", GRADE_OPTIONS)
             s = st.selectbox("状态", STATUS_OPTIONS)
+            col_h1, col_h2 = st.columns(2)
+            with col_h1:
+                init_total_h = st.number_input("总课时", min_value=0.0, step=0.5, value=0.0, format="%.1f")
+            with col_h2:
+                init_rem_h = st.number_input("剩余课时", min_value=0.0, step=0.5, value=0.0, format="%.1f")
             info = st.text_area("基础档案信息")
             if st.form_submit_button("确认入库"):
                 if n:
@@ -499,7 +567,14 @@ elif st.session_state['menu_choice'] == "名册":
                     if not fresh_student_df.empty and n in fresh_student_df['姓名'].tolist():
                         st.toast(f"⚠️ 学生【{n}】档案已存在，不可重复新建！", icon="⚠️")
                     else:
-                        new_stu_fields = {"姓名": n, "年级": grade, "状态": s, "基础信息": info}
+                        new_stu_fields = {
+                            "姓名": n,
+                            "年级": grade,
+                            "状态": s,
+                            "总课时": float(init_total_h),
+                            "剩余课时": float(init_rem_h),
+                            "基础信息": info,
+                        }
                         resp = add_feishu_record(TABLE_ID_STUDENTS, new_stu_fields)
                         record_id = resp.get("data",{}).get("record_id")
                         st.session_state["undo_cache"] = {
@@ -509,31 +584,68 @@ elif st.session_state['menu_choice'] == "名册":
                         emoji = random.choice(ANIMAL_EMOJIS)
                         st.toast(f"{emoji} 学员入库成功，下方可执行撤销", icon="✅")
                         time.sleep(1); st.rerun()
-    if not s_df.empty:
-        ts = st.selectbox("📂 编辑/查看学生档案", ["未选择"] + sorted(s_df['姓名'].tolist()))
+
+    if not stu_only_df.empty:
+        ts = st.selectbox("📂 编辑/查看学生档案", ["未选择"] + sorted(stu_only_df['姓名'].tolist()))
         if ts != "未选择":
-            data = s_df[s_df['姓名'] == ts].iloc[0]
+            data = stu_only_df[stu_only_df['姓名'] == ts].iloc[0]
             with st.container(border=True):
                 current_grade = data.get("年级", "未填写")
                 idx_g = GRADE_OPTIONS.index(current_grade) if current_grade in GRADE_OPTIONS else 0
                 ng = st.selectbox("年级", GRADE_OPTIONS, index=idx_g)
                 ns = st.selectbox("状态", STATUS_OPTIONS, index=STATUS_OPTIONS.index(data['状态']) if data['状态'] in STATUS_OPTIONS else 0)
+
+                old_total_h = safe_float(data.get("总课时", 0.0), 0.0)
+                old_rem_h = safe_float(data.get("剩余课时", 0.0), 0.0)
+
+                c_h1, c_h2 = st.columns(2)
+                with c_h1:
+                    nt = st.number_input("总课时", min_value=0.0, step=0.5, value=float(old_total_h), format="%.1f", key=f"total_h_{ts}")
+                with c_h2:
+                    nr = st.number_input("剩余课时（增加将自动累加到总课时）", min_value=0.0, step=0.5, value=float(old_rem_h), format="%.1f", key=f"rem_h_{ts}")
+
                 ni = st.text_area("信息文本框", value=data.get('基础信息', ""), height=200)
                 c1, c2 = st.columns(2)
                 if c1.button("💾 保存档案内容"):
-                    update_feishu_record(TABLE_ID_STUDENTS, data['record_id'], {"年级": ng, "状态": ns, "基础信息": ni})
+                    added_h = float(nr) - float(old_rem_h)
+                    final_total_h = float(nt) + added_h if added_h > 0 else float(nt)
+                    update_feishu_record(
+                        TABLE_ID_STUDENTS,
+                        data['record_id'],
+                        {
+                            "年级": ng,
+                            "状态": ns,
+                            "总课时": final_total_h,
+                            "剩余课时": float(nr),
+                            "基础信息": ni,
+                        },
+                    )
                     emoji = random.choice(ANIMAL_EMOJIS)
                     st.toast(f"{emoji} 档案已更新", icon="✅")
                     time.sleep(1); st.rerun()
                 if c2.button("🗑️ 彻底删除学生"):
-                    if st.checkbox("确认删除"):
-                        st.session_state["undo_cache"] = {
-                            "action":"delete","table_id":TABLE_ID_STUDENTS,
-                            "record_id":data["record_id"],"origin_fields": data.to_dict()
-                        }
-                        delete_feishu_record(TABLE_ID_STUDENTS, data['record_id'])
-                        st.toast("⚠️ 学员已删除，下方可执行撤销", icon="⚠️")
-                        time.sleep(1); st.rerun()
+                    st.session_state["undo_cache"] = {
+                        "action":"delete","table_id":TABLE_ID_STUDENTS,
+                        "record_id":data["record_id"],"origin_fields": data.to_dict()
+                    }
+                    delete_feishu_record(TABLE_ID_STUDENTS, data['record_id'])
+                    st.toast("⚠️ 学员已删除，下方可执行撤销", icon="⚠️")
+                    time.sleep(1); st.rerun()
+
+    st.divider()
+    st.subheader("📝 文字模板保存")
+    word_tpl_val = st.text_area("单词模板", value=st.session_state["word_template"], height=120, key="tpl_word_area")
+    reading_tpl_val = st.text_area("阅读模板", value=st.session_state["reading_template"], height=120, key="tpl_reading_area")
+    sentence_tpl_val = st.text_area("长难句模板", value=st.session_state["sentence_template"], height=120, key="tpl_sentence_area")
+    if st.button("💾 保存模板", key="btn_save_templates"):
+        ok = save_templates_to_feishu(word_tpl_val, reading_tpl_val, sentence_tpl_val)
+        emoji = random.choice(ANIMAL_EMOJIS)
+        if ok:
+            st.toast(f"{emoji} 模板已保存", icon="✅")
+        else:
+            st.toast(f"{emoji} 已在本地保存模板", icon="✅")
+        time.sleep(0.8); st.rerun()
+
     st.divider()
     st.subheader("↩️ 撤销上一步操作")
     cache_exist = isinstance(st.session_state.get("undo_cache"), dict)
@@ -563,6 +675,8 @@ elif st.session_state['menu_choice'] == "导出":
     stu_status_map = dict()
     if not stu_df_all.empty:
         for _,row in stu_df_all.iterrows():
+            if row.get("姓名") == TEMPLATE_MARKER_NAME:
+                continue
             stu_grade_map[row["姓名"]] = row.get("年级","未填写")
             stu_status_map[row["姓名"]] = row.get("状态","")
     if r_all.empty:
@@ -595,7 +709,6 @@ elif st.session_state['menu_choice'] == "导出":
             df_month["date_short"] = df_month["dt"].apply(lambda d:d.strftime("%m.%d"))
             stu_date_h = defaultdict(lambda:defaultdict(float))
             stu_total = defaultdict(float)
-            all_dates = set()
             all_stus = set()
             for _,row in df_month.iterrows():
                 sname = row["姓名"]
@@ -603,10 +716,13 @@ elif st.session_state['menu_choice'] == "导出":
                 h = float(row["课时"])
                 stu_date_h[sname][dshort] += h
                 stu_total[sname] += h
-                all_dates.add(dshort)
                 all_stus.add(sname)
+
+            yr_num, mo_num = map(int, sel_month.split("-"))
+            _, days_in_month = calendar.monthrange(yr_num, mo_num)
+            sorted_date = [f"{mo_num:02d}.{day:02d}" for day in range(1, days_in_month + 1)]
             sorted_stu = sorted(all_stus)
-            sorted_date = sorted(all_dates, key=lambda x:(int(x.split(".")[0]), int(x.split(".")[1])))
+
             def display_name(s):
                 stat = stu_status_map.get(s, "")
                 if stat == "结课/毕业":
@@ -646,73 +762,32 @@ elif st.session_state['menu_choice'] == "导入":
         bar = st.progress(0)
         if st.button("启动同步"):
             s_now = fetch_feishu_data(TABLE_ID_STUDENTS)
-            names_in = s_now['姓名'].tolist() if not s_now.empty else []
-            for i, row in df.iterrows():
-                name = str(row['姓名'])
-                grade_val = str(row.get("年级","未填写")) if "年级" in df.columns else "未填写"
-                if name not in names_in:
-                    add_feishu_record(TABLE_ID_STUDENTS, {"姓名": name, "年级":grade_val, "状态": "在读/上课"})
-                    names_in.append(name)
-                try:
-                    ld = pd.to_datetime(row['学习日期']).date()
-                    ts = int(datetime.datetime.combine(ld, datetime.time()).timestamp() * 1000)
-                    add_feishu_record(TABLE_ID_RECORDS, {"姓名": name, "学习日期": ts, "学习内容": "导入", "课时": float(row.get('课时', 1))})
-                except:
-                    pass
-                bar.progress((i+1)/len(df))
-            emoji = random.choice(ANIMAL_EMOJIS)
-            st.toast(f"{emoji} 批量导入完成", icon="✅")
-            time.sleep(1.2); st.rerun()
+            r_now = fetch_feishu_data(TABLE_ID_RECORDS)
+            existing_pairs = set()
+            if not r_now.empty and {"姓名", "学习日期"}.issubset(r_now.columns):
+                tmp_dt = pd.to_datetime(r_now["学习日期"], unit="ms", errors="coerce").dt.date
+                for n_val, d_val in zip(r_now["姓名"], tmp_dt):
+                    if pd.notna(n_val) and pd.notna(d_val):
+                        existing_pairs.add((str(n_val).strip(), d_val))
+            total = len(df)
+            for idx, row in df.iterrows():
+                name = str(row.get("姓名", "")).strip()
+                content = str(row.get("学习内容", "")).strip()
+                hour_val = safe_float(row.get("课时"), 0.0)
+                dt_parsed = pd.to_datetime(row.get("学习日期"), errors="coerce")
+                if name and content and pd.notna(dt_parsed) and hour_val > 0:
+                    d_val = dt_parsed.date()
+                    if (name, d_val) not in existing_pairs:
+                        ts = int(datetime.datetime.combine(d_val, datetime.time()).timestamp() * 1000)
+                        add_feishu_record(TABLE_ID_RECORDS, {"姓名": name, "学习日期": ts, "学习内容": content, "课时": hour_val})
+                        existing_pairs.add((name, d_val))
+                if total > 0:
+                    bar.progress(int((idx + 1) / total * 100))
+            st.toast("✅ 批量导入完成", icon="✅")
 
-# ====================== 单词带背流程页面 ======================
+# --- 单词带背流程 ---
 
 elif st.session_state['menu_choice'] == "wordflow":
     if st.button("🏠 返回主菜单"): back_home()
-    st.header("📖 单词训练带背完整流程")
-    st.markdown("> 上课对照流程，可上传原始流程示意图")
-    upload_img = st.file_uploader("上传单词训练流程照片", type=["png","jpg","jpeg"])
-    if upload_img is not None:
-        st.image(upload_img, use_container_width=True)
-    st.divider()
-    st.subheader("一、跟读带读环节")
-    st.markdown("""
-1. 教练正常速度带读1遍英文，学生跟读1遍英文
-2. 教练快速有节奏带读3遍英文，学生快速跟读3遍英文
-3. 教练带读1遍英文(同时点击空白显示中文)，学生跟读英+中；快速带读2英+1中，学生跟读2英+1中
-4. 教练读英文，用手挡住英文，学生说出1遍英文+1遍中文
-""")
-    st.subheader("二、上去下来学新｜向上复习旧单词，往下学习新单词")
-    st.markdown("""
-以1组5个单词为示例：**学1→学2→复1、2→学3→复2、1、2、3→学4→复3、2、1、2、3、4→学5**
-""")
-    st.subheader("三、五上三下二上（学到第5个单词的复习逻辑）")
-    st.markdown("**54345，212**：从第五个往上复习到第三个单词，再下回到第五个单词；再从第二个单词往上复习，再回到第二个")
-    st.subheader("四、总复习（1‑5，5‑1）")
-    st.markdown("能多快有多快；教练点击单词空白带读英文，学生说出英文+中文")
-    st.subheader("五、听音识单词（1‑5，5‑1）")
-    st.markdown("学生闭上眼睛，播放单词发音，学生说出英文和中文，**教练不带读**")
-    st.subheader("六、模拟剪纸条（2分钟完成，动作流畅快速）")
-    st.markdown("""
-学生说出一两个字的时候，就准备下一个单词，加快衔接速度。
-📝备注：遇到学生不熟悉的单词：教练带读2遍英文 +1遍中文，同时点击空白显示中文
-🔁循环规则
-
-- **组内循环**：5个单词为一组，本组全部学完，单词剪给学生
-- **组组循环**：学完第2组，第1+2组合并；学完第3组，1+2+3组合并
-- **章循环**：9组合计45个单词全部学完，全部混组，一整章单词给到学生
-""")
-    st.subheader("七、学后检测")
-    st.markdown("""
-全部打勾，学生快速说出英文+中文。
-遇到不熟悉、翻译错误单词：点出中文，带读两遍英文一遍中文。
-⚠️重点：学后检测依旧不熟 = 没有掌握，需要记录后台重新学习。
-""")
-    st.divider()
-    st.subheader("📌课堂反馈评语（直接复制）")
-    c1,c2 = st.columns(2)
-    with c1:
-        st.code("本节课新词学习效率高，复习检测也没有遗忘，能力很强。", language=None)
-        st.code("复习整体掌握扎实，原有能力保持稳定，继续坚持巩固。", language=None)
-    with c2:
-        st.code("本节课复习反馈良好，已学内容无明显遗忘，维持现有节奏稳步积累。", language=None)
-        st.code("部分单词熟练度不足，标记待复习，后续课堂重点复盘巩固。", language=None)
+    st.header("📖单词带背流程")
+    st.markdown(f"21天抗遗忘复习节点：`{REVIEW_DAYS}`")
