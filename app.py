@@ -153,6 +153,67 @@ def save_templates_to_feishu(word_tpl, reading_tpl, sentence_tpl):
     resp = add_feishu_record(TABLE_ID_STUDENTS, fields)
     return resp.get("code") == 0
 
+def render_template_block(title, tpl_text, area_key, copy_key):
+    st.markdown(f"**{title}**")
+    updated_val = st.text_area(title, value=tpl_text, height=260, key=area_key, label_visibility="collapsed")
+    safe_js_text = (
+        updated_val
+        .replace("\\", "\\\\")
+        .replace("`", "\\`")
+        .replace("${", "\\${")
+    )
+    st.components.v1.html(
+        f"""
+        <div style="display:flex;align-items:center;gap:10px;margin:4px 0 12px 0;">
+            <button id="{copy_key}" onclick="copyTpl_{copy_key}()" style="
+                background:#21242c;
+                color:#ffffff;
+                border:1px solid #5289f7;
+                border-radius:10px;
+                padding:6px 14px;
+                font-size:14px;
+                font-weight:bold;
+                cursor:pointer;
+            ">📋 一键复制{title}</button>
+            <span id="msg_{copy_key}" style="color:#5289f7;font-size:13px;"></span>
+        </div>
+        <script>
+        function copyTpl_{copy_key}() {{
+            const text = `{safe_js_text}`;
+            const msgEl = document.getElementById("msg_{copy_key}");
+            if (navigator.clipboard && window.isSecureContext) {{
+                navigator.clipboard.writeText(text).then(() => {{
+                    msgEl.innerText = "已复制";
+                    setTimeout(() => {{ msgEl.innerText = ""; }}, 1500);
+                }}).catch(() => {{
+                    fallbackCopy_{copy_key}(text, msgEl);
+                }});
+            }} else {{
+                fallbackCopy_{copy_key}(text, msgEl);
+            }}
+        }}
+        function fallbackCopy_{copy_key}(text, msgEl) {{
+            const ta = document.createElement("textarea");
+            ta.value = text;
+            ta.style.position = "fixed";
+            ta.style.opacity = "0";
+            document.body.appendChild(ta);
+            ta.select();
+            try {{
+                document.execCommand("copy");
+                msgEl.innerText = "已复制";
+            }} catch (e) {{
+                msgEl.innerText = "复制失败";
+            }}
+            document.body.removeChild(ta);
+            setTimeout(() => {{ msgEl.innerText = ""; }}, 1500);
+        }}
+        </script>
+        """,
+        height=44,
+    )
+    return updated_val
+
 # ========= 单价逻辑 =========
 
 def get_unit_price(content):
@@ -634,9 +695,9 @@ elif st.session_state['menu_choice'] == "名册":
 
     st.divider()
     st.subheader("📝 文字模板保存")
-    word_tpl_val = st.text_area("单词模板", value=st.session_state["word_template"], height=120, key="tpl_word_area")
-    reading_tpl_val = st.text_area("阅读模板", value=st.session_state["reading_template"], height=120, key="tpl_reading_area")
-    sentence_tpl_val = st.text_area("长难句模板", value=st.session_state["sentence_template"], height=120, key="tpl_sentence_area")
+    word_tpl_val = render_template_block("单词模板", st.session_state["word_template"], "tpl_word_area", "copy_word_tpl")
+    reading_tpl_val = render_template_block("阅读模板", st.session_state["reading_template"], "tpl_reading_area", "copy_reading_tpl")
+    sentence_tpl_val = render_template_block("长难句模板", st.session_state["sentence_template"], "tpl_sentence_area", "copy_sentence_tpl")
     if st.button("💾 保存模板", key="btn_save_templates"):
         ok = save_templates_to_feishu(word_tpl_val, reading_tpl_val, sentence_tpl_val)
         emoji = random.choice(ANIMAL_EMOJIS)
