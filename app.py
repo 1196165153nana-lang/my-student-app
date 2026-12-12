@@ -16,6 +16,7 @@ APP_SECRET = st.secrets["FEISHU_APP_SECRET"]
 APP_TOKEN = st.secrets["FEISHU_APP_TOKEN"]
 TABLE_ID_STUDENTS = st.secrets["TABLE_ID_STUDENTS"]
 TABLE_ID_RECORDS = st.secrets["TABLE_ID_RECORDS"]
+TABLE_ID_TEMPLATES = st.secrets.get("TABLE_ID_TEMPLATES", "tblVdzXNHVgChrd2")
 
 # 业务规则配置
 
@@ -27,6 +28,11 @@ STATUS_OPTIONS = ["在读/上课", "停课/休假", "结课/毕业", "更换教�
 GRADE_OPTIONS = ["未填写", "小学", "初一", "初二", "初三", "高一", "高二", "高三", "大学", "成人"]
 ANIMAL_EMOJIS = ["🐱", "🐶", "🦊", "🐼", "🐨", "🐯", "🐰", "🦆", "🐸", "🦁"]
 TEMPLATE_MARKER_NAME = "__FISHTEACHER_TEMPLATES__"
+TEMPLATE_KEYS = [
+    ("单词模板", "word_template", "tpl_word_area"),
+    ("阅读模板", "reading_template", "tpl_reading_area"),
+    ("长难句模板", "sentence_template", "tpl_sentence_area"),
+]
 
 if 'menu_choice' not in st.session_state:
     st.session_state['menu_choice'] = "首页"
@@ -38,8 +44,6 @@ if "reading_template" not in st.session_state:
     st.session_state["reading_template"] = ""
 if "sentence_template" not in st.session_state:
     st.session_state["sentence_template"] = ""
-if "templates_loaded" not in st.session_state:
-    st.session_state["templates_loaded"] = False
 
 # -------------------------- 2. 核心工具函数 --------------------------
 
@@ -53,6 +57,8 @@ def get_tenant_access_token():
         return None
 
 def fetch_feishu_data(table_id):
+    if not table_id:
+        return pd.DataFrame()
     token = get_tenant_access_token()
     if not token:
         return pd.DataFrame()
@@ -96,7 +102,8 @@ def update_feishu_record(table_id, record_id, fields):
     try:
         r = requests.put(url, headers=headers, json={"fields": fields}, timeout=12)
         return r.json()
-    except:
+    except Exception as e:
+        print(f"更新记录异常:{e}")
         return {"code": -1}
 
 def delete_feishu_record(table_id, record_id):
@@ -121,22 +128,67 @@ def safe_float(val, default=0.0):
     except Exception:
         return default
 
-def load_templates_from_students_df(s_df):
-    if st.session_state["templates_loaded"]:
-        return
-    if not s_df.empty and "姓名" in s_df.columns:
-        matched = s_df[s_df["姓名"] == TEMPLATE_MARKER_NAME]
-        if not matched.empty:
-            row = matched.iloc[0]
-            st.session_state["word_template"] = str(row.get("单词模板", "") or "")
-            st.session_state["reading_template"] = str(row.get("阅读模板", "") or "")
-            st.session_state["sentence_template"] = str(row.get("长难句模板", "") or "")
-    st.session_state["templates_loaded"] = True
+def sync_templates_from_feishu(force_widget_sync=False):
+    """每次进入名册或刷新后都从 textdemo 表读取最新模板，保证离线/刷新后不丢失。"""
+    loaded_map = {
+        "word_template": "",
+        "reading_template": "",
+        "sentence_template": "",
+    }
+    found_any = False
+
+    if TABLE_ID_TEMPLATES:
+        t_df = fetch_feishu_data(TABLE_ID_TEMPLATES)
+        if not t_df.empty and {"模板类型", "模板内容"}.issubset(t_df.columns):
+            for label, state_key, _ in TEMPLATE_KEYS:
+                matched = t_df[t_df["模板类型"] == label]
+                if not matched.empty:
+                    loaded_map[state_key] = str(matched.iloc[0].get("模板内容", "") or "")
+                    found_any = True
+
+    if not found_any:
+        s_df = fetch_feishu_data(TABLE_ID_STUDENTS)
+        if not s_df.empty and "姓名" in s_df.columns:
+            matched = s_df[s_df["姓名"] == TEMPLATE_MARKER_NAME]
+            if not matched.empty:
+                row = matched.iloc[0]
+                loaded_map["word_template"] = str(row.get("单词模板", "") or "")
+                loaded_map["reading_template"] = str(row.get("阅读模板", "") or "")
+                loaded_map["sentence_template"] = str(row.get("长难句模板", "") or "")
+
+    for _, state_key, area_key in TEMPLATE_KEYS:
+        st.session_state[state_key] = loaded_map[state_key]
+        if force_widget_sync or area_key not in st.session_state:
+            st.session_state[area_key] = loaded_map[state_key]
 
 def save_templates_to_feishu(word_tpl, reading_tpl, sentence_tpl):
     st.session_state["word_template"] = word_tpl
     st.session_state["reading_template"] = reading_tpl
     st.session_state["sentence_template"] = sentence_tpl
+
+    values_by_label = {
+        "单词模板": word_tpl,
+        "阅读模板": reading_tpl,
+        "长难句模板": sentence_tpl,
+    }
+
+    if TABLE_ID_TEMPLATES:
+        t_df = fetch_feishu_data(TABLE_ID_TEMPLATES)
+        all_ok = True
+        for label, content in values_by_label.items():
+            row_fields = {"模板类型": label, "模板内容": content}
+            if not t_df.empty and "模板类型" in t_df.columns:
+                matched = t_df[t_df["模板类型"] == label]
+                if not matched.empty:
+                    resp = update_feishu_record(TABLE_ID_TEMPLATES, matched.iloc[0]["record_id"], row_fields)
+                    if resp.get("code") != 0:
+                        all_ok = False
+                    continue
+            resp = add_feishu_record(TABLE_ID_TEMPLATES, row_fields)
+            if resp.get("code") != 0:
+                all_ok = False
+        return all_ok
+
     s_df = fetch_feishu_data(TABLE_ID_STUDENTS)
     fields = {
         "姓名": TEMPLATE_MARKER_NAME,
@@ -153,65 +205,11 @@ def save_templates_to_feishu(word_tpl, reading_tpl, sentence_tpl):
     resp = add_feishu_record(TABLE_ID_STUDENTS, fields)
     return resp.get("code") == 0
 
-def render_template_block(title, tpl_text, area_key, copy_key):
+def render_template_block(title, state_key, area_key):
     st.markdown(f"**{title}**")
-    updated_val = st.text_area(title, value=tpl_text, height=260, key=area_key, label_visibility="collapsed")
-    safe_js_text = (
-        updated_val
-        .replace("\\", "\\\\")
-        .replace("`", "\\`")
-        .replace("${", "\\${")
-    )
-    st.components.v1.html(
-        f"""
-        <div style="display:flex;align-items:center;gap:10px;margin:4px 0 12px 0;">
-            <button id="{copy_key}" onclick="copyTpl_{copy_key}()" style="
-                background:#21242c;
-                color:#ffffff;
-                border:1px solid #5289f7;
-                border-radius:10px;
-                padding:6px 14px;
-                font-size:14px;
-                font-weight:bold;
-                cursor:pointer;
-            ">📋 一键复制{title}</button>
-            <span id="msg_{copy_key}" style="color:#5289f7;font-size:13px;"></span>
-        </div>
-        <script>
-        function copyTpl_{copy_key}() {{
-            const text = `{safe_js_text}`;
-            const msgEl = document.getElementById("msg_{copy_key}");
-            if (navigator.clipboard && window.isSecureContext) {{
-                navigator.clipboard.writeText(text).then(() => {{
-                    msgEl.innerText = "已复制";
-                    setTimeout(() => {{ msgEl.innerText = ""; }}, 1500);
-                }}).catch(() => {{
-                    fallbackCopy_{copy_key}(text, msgEl);
-                }});
-            }} else {{
-                fallbackCopy_{copy_key}(text, msgEl);
-            }}
-        }}
-        function fallbackCopy_{copy_key}(text, msgEl) {{
-            const ta = document.createElement("textarea");
-            ta.value = text;
-            ta.style.position = "fixed";
-            ta.style.opacity = "0";
-            document.body.appendChild(ta);
-            ta.select();
-            try {{
-                document.execCommand("copy");
-                msgEl.innerText = "已复制";
-            }} catch (e) {{
-                msgEl.innerText = "复制失败";
-            }}
-            document.body.removeChild(ta);
-            setTimeout(() => {{ msgEl.innerText = ""; }}, 1500);
-        }}
-        </script>
-        """,
-        height=44,
-    )
+    updated_val = st.text_area(title, height=220, key=area_key, label_visibility="collapsed")
+    st.session_state[state_key] = updated_val
+    st.code(updated_val, language=None)
     return updated_val
 
 # ========= 单价逻辑 =========
@@ -224,16 +222,12 @@ def get_unit_price(content):
     档3｜单词、大学单词、雅思单词、小学阅读、旧数据补录 →40
     """
     s = str(content).strip()
-    #第一档
     if s in ["初中阅读","初中语法"]:
         return 45
-    #第二档
     if s in ["高中阅读","高中完型","长难句","雅思","托福","四六级"]:
         return 50
-    #第三档
     if s in ["单词", "大学单词", "雅思单词", "小学阅读", "旧数据补录"]:
         return 40
-    #兜底
     return 40
 
 def generate_wechat_msg(name, review_date, learn_dates):
@@ -327,7 +321,7 @@ if st.session_state['menu_choice'] == "首页":
         if st.button("👥 学生档案"): st.session_state['menu_choice'] = "名册"; st.rerun()
     with col2:
         if st.button("📝 快速录课"): st.session_state['menu_choice'] = "录入"; st.rerun()
-        if st.button("📄 导出21天/月份表格"): st.session_state['menu_choice'] = "导出"; st.rerun()
+        if st.button("📄 导出21天"): st.session_state['menu_choice'] = "导出"; st.rerun()
         if st.button("📥 批量数据导入"): st.session_state['menu_choice'] = "导入"; st.rerun()
         if st.button("📖单词带背流程"): st.session_state['menu_choice'] = "wordflow"; st.rerun()
 
@@ -605,7 +599,7 @@ elif st.session_state['menu_choice'] == "名册":
     if st.button("🏠 返回主菜单"): back_home()
     st.header("👥学生档案")
     s_df = fetch_feishu_data(TABLE_ID_STUDENTS)
-    load_templates_from_students_df(s_df)
+    sync_templates_from_feishu(force_widget_sync=False)
 
     stu_only_df = pd.DataFrame()
     if not s_df.empty and "姓名" in s_df.columns:
@@ -695,16 +689,17 @@ elif st.session_state['menu_choice'] == "名册":
 
     st.divider()
     st.subheader("📝 文字模板保存")
-    word_tpl_val = render_template_block("单词模板", st.session_state["word_template"], "tpl_word_area", "copy_word_tpl")
-    reading_tpl_val = render_template_block("阅读模板", st.session_state["reading_template"], "tpl_reading_area", "copy_reading_tpl")
-    sentence_tpl_val = render_template_block("长难句模板", st.session_state["sentence_template"], "tpl_sentence_area", "copy_sentence_tpl")
+    word_tpl_val = render_template_block("单词模板", "word_template", "tpl_word_area")
+    reading_tpl_val = render_template_block("阅读模板", "reading_template", "tpl_reading_area")
+    sentence_tpl_val = render_template_block("长难句模板", "sentence_template", "tpl_sentence_area")
     if st.button("💾 保存模板", key="btn_save_templates"):
         ok = save_templates_to_feishu(word_tpl_val, reading_tpl_val, sentence_tpl_val)
+        sync_templates_from_feishu(force_widget_sync=True)
         emoji = random.choice(ANIMAL_EMOJIS)
         if ok:
-            st.toast(f"{emoji} 模板已保存", icon="✅")
+            st.toast(f"{emoji} 模板已同步到 textdemo", icon="✅")
         else:
-            st.toast(f"{emoji} 已在本地保存模板", icon="✅")
+            st.toast("⚠️ 写入 textdemo 失败，请检查字段名（模板类型、模板内容）", icon="⚠️")
         time.sleep(0.8); st.rerun()
 
     st.divider()
