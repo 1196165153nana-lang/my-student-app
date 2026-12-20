@@ -894,4 +894,3 @@ elif st.session_state['menu_choice'] == "wordflow":
     if st.button("🏠 返回主菜单"): back_home()
     st.header("📖单词带背流程")
     st.markdown(f"21天抗遗忘复习节点：`{REVIEW_DAYS}`")
-```[cite: 1]
