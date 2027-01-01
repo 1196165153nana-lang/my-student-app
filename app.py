@@ -978,8 +978,3 @@ elif st.session_state['menu_choice'] == "wordflow":
     if st.button("🏠 返回主菜单"): back_home()
     st.header("📖单词带背流程")
     st.markdown(f"21天抗遗忘复习节点：`{REVIEW_DAYS}`")
-```[cite: 2]
-
-主要改动点：
-- 新增 `RECORDABLE_STATUSES = ["在读/上课", "代课"]`，让「快速录课」下拉框同时包含代课学员，并做了 `dropna().unique()` 去重和空值保护[cite: 2]。
-- 在 `st.form_submit_button` 提交前加了 `if not name:` 拦截，避免 `active_s` 为空时误提交[cite: 2]。
