@@ -241,23 +241,32 @@ def render_template_block(title, state_key, area_key):
     st.code(updated_val, language=None)
     return updated_val
 
-# ========= 单价逻辑 =========
+# ========= 单价与扣费逻辑 =========
 
 def get_unit_price(content):
     """
-    三档划分
-    档1｜初中阅读、初中语法 →45
-    档2｜高中阅读、高中完型、长难句、雅思、托福、四六级 →50
-    档3｜单词、大学单词、雅思单词、小学阅读、旧数据补录 →40
+    三档划分（按最新价目表）：
+    - 45：初中阅读
+    - 50：高中阅读、高中完型、初中语法、长难句、雅思、托福、四六级
+    - 40：单词、大学单词、雅思单词、小学阅读、旧数据补录、导入
     """
     s = str(content).strip()
-    if s in ["初中阅读","初中语法"]:
+    if s in ["初中阅读"]:
         return 45
-    if s in ["高中阅读","高中完型","长难句","雅思","托福","四六级"]:
+    if s in ["高中阅读", "高中完型", "初中语法", "长难句", "雅思", "托福", "四六级"]:
         return 50
-    if s in ["单词", "大学单词", "雅思单词", "小学阅读", "旧数据补录"]:
+    if s in ["单词", "大学单词", "雅思单词", "小学阅读", "旧数据补录", "导入"]:
         return 40
     return 40
+
+def calc_subtotal(row):
+    """
+    扣费小计逻辑：
+    - 常规按 课时 * 单价 计算（长难句 1.5 课时时为 1.5 * 50 = 75）
+    """
+    hours = safe_float(row.get("课时", 0.0), 0.0)
+    price = get_unit_price(row.get("学习内容", ""))
+    return hours * price
 
 def generate_wechat_msg(name, review_date, learn_dates):
     rv_date_str = review_date.strftime("%m月%d日")
@@ -401,7 +410,7 @@ elif st.session_state['menu_choice'] == "account":
         m_df = r_df[r_df['月份'] == target_m].copy()
         m_df['单价'] = m_df['学习内容'].apply(get_unit_price)
         m_df['课时'] = pd.to_numeric(m_df['课时'], errors="coerce").fillna(0)
-        m_df['小计'] = m_df['课时'] * m_df['单价']
+        m_df['小计'] = m_df.apply(calc_subtotal, axis=1)
         col_metric_1, col_metric_2 = st.columns(2)
         with col_metric_1:
             st.metric("💰 本月总薪资", f"¥{m_df['小计'].sum():,.0f}")
@@ -421,7 +430,7 @@ elif st.session_state['menu_choice'] == "account":
         with col_stat:
             st.subheader("📋 学生月度统计")
             def merge_course_name(c):
-                if c in ["单词", "旧数据补录", "大学单词", "雅思单词"]:
+                if c in ["单词", "旧数据补录", "大学单词", "雅思单词", "导入"]:
                     return "单词课(合并)"
                 return c
             m_df['统计课型'] = m_df['学习内容'].apply(merge_course_name)
@@ -847,6 +856,75 @@ elif st.session_state['menu_choice'] == "导出":
                 st.download_button(f"📥 下载 {filename}", buf2.getvalue().encode("utf-8-sig"), filename, "text/csv")
                 emoji = random.choice(ANIMAL_EMOJIS)
                 st.toast(f"{emoji} 课时矩阵表格已生成，请下载", icon="✅")
+
+            st.divider()
+            st.subheader("📊 学生单词课 / 其他课型分类总计")
+
+            WORD_CAT_CONTENTS = set(WORD_ONLY_CONTENTS) | {"大学单词", "雅思单词"}
+            OTHER_CATEGORY_MAP = {
+                "初中阅读": "45档-初中阅读",
+                "高中阅读": "50档-高阶/语法/长难句/标化",
+                "高中完型": "50档-高阶/语法/长难句/标化",
+                "初中语法": "50档-高阶/语法/长难句/标化",
+                "长难句": "50档-高阶/语法/长难句/标化",
+                "雅思": "50档-高阶/语法/长难句/标化",
+                "托福": "50档-高阶/语法/长难句/标化",
+                "四六级": "50档-高阶/语法/长难句/标化",
+                "小学阅读": "40档-小学阅读",
+            }
+            OTHER_CAT_NAMES = [
+                "45档-初中阅读",
+                "50档-高阶/语法/长难句/标化",
+                "40档-小学阅读",
+                "其他未归类",
+            ]
+
+            stu_word_h = defaultdict(float)
+            stu_cat_h = defaultdict(lambda: defaultdict(float))
+            stu_other_total_h = defaultdict(float)
+            stu_other_types = defaultdict(set)
+
+            for _, row in df_month.iterrows():
+                sname = row["姓名"]
+                content = str(row.get("学习内容", "")).strip()
+                h = safe_float(row.get("课时", 0.0), 0.0)
+                if content in WORD_CAT_CONTENTS:
+                    stu_word_h[sname] += h
+                else:
+                    cat = OTHER_CATEGORY_MAP.get(content, "其他未归类")
+                    stu_cat_h[sname][cat] += h
+                    stu_other_total_h[sname] += h
+                    if content:
+                        stu_other_types[sname].add(content)
+
+            summary_rows = []
+            for s in sorted_stu:
+                row_dict = {
+                    "姓名": display_name(s),
+                    "年级": stu_grade_map.get(s, "未填写"),
+                    "单词课(40档)": round(stu_word_h[s], 1),
+                }
+                for cat in OTHER_CAT_NAMES:
+                    row_dict[cat] = round(stu_cat_h[s].get(cat, 0.0), 1)
+                row_dict["其他课型合计"] = round(stu_other_total_h[s], 1)
+                row_dict["本月总课时"] = round(stu_total[s], 1)
+                row_dict["其他课型明细"] = "、".join(sorted(stu_other_types[s])) if stu_other_types[s] else "-"
+                summary_rows.append(row_dict)
+
+            summary_df = pd.DataFrame(summary_rows)
+            st.dataframe(summary_df, use_container_width=True, hide_index=True, height=340)
+
+            if not summary_df.empty:
+                buf3 = io.StringIO()
+                summary_df.to_csv(buf3, index=False, encoding="utf-8-sig")
+                sum_filename = f"{sel_month}_课型分类汇总.csv"
+                st.download_button(
+                    f"📥 下载 {sum_filename}",
+                    buf3.getvalue().encode("utf-8-sig"),
+                    sum_filename,
+                    "text/csv",
+                    key="dl_cat_summary_csv",
+                )
 
 # --- 批量导入 ---
 
