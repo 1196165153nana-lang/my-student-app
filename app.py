@@ -868,8 +868,6 @@ elif st.session_state['menu_choice'] == "导出":
             st.subheader("📊 学生各课型档位课时总计")
 
             stu_label_h = defaultdict(lambda: defaultdict(float))
-            stu_word_h = defaultdict(float)
-            stu_other_total_h = defaultdict(float)
             all_labels_set = set()
 
             for _, row in df_month.iterrows():
@@ -879,11 +877,6 @@ elif st.session_state['menu_choice'] == "导出":
                 label = get_content_tier_label(content)
                 stu_label_h[sname][label] += h
                 all_labels_set.add(label)
-
-                if content in (set(WORD_ONLY_CONTENTS) | {"大学单词", "雅思单词"}):
-                    stu_word_h[sname] += h
-                else:
-                    stu_other_total_h[sname] += h
 
             ordered_labels = [get_content_tier_label(c) for c in LEARN_CONTENTS if get_content_tier_label(c) in all_labels_set]
             for extra_label in sorted(all_labels_set):
@@ -898,8 +891,6 @@ elif st.session_state['menu_choice'] == "导出":
                 }
                 for lbl in ordered_labels:
                     row_dict[lbl] = round(stu_label_h[s].get(lbl, 0.0), 1)
-                row_dict["单词类合计"] = round(stu_word_h[s], 1)
-                row_dict["其他课型合计"] = round(stu_other_total_h[s], 1)
                 row_dict["本月总课时"] = round(stu_total[s], 1)
                 summary_rows.append(row_dict)
 
