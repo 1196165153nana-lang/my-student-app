@@ -25,6 +25,7 @@ LEARN_CONTENTS = ["单词", "大学单词", "雅思单词", "小学阅读", "初
 WORD_ONLY_CONTENTS = ["单词", "旧数据补录", "导入"]
 HOURS_OPTIONS = [float(x)/2 for x in range(1, 21)]
 STATUS_OPTIONS = ["在读/上课", "停课/休假", "结课/毕业", "更换教练", "代课"]
+RECORDABLE_STATUSES = ["在读/上课", "代课"]
 GRADE_OPTIONS = ["未填写", "小学", "初一", "初二", "初三", "高一", "高二", "高三", "大学", "成人"]
 ANIMAL_EMOJIS = ["🐱", "🐶", "🦊", "🐼", "🐨", "🐯", "🐰", "🦆", "🐸", "🦁"]
 TEMPLATE_MARKER_NAME = "__FISHTEACHER_TEMPLATES__"
@@ -558,7 +559,9 @@ elif st.session_state['menu_choice'] == "录入":
     if st.button("🏠 返回主菜单"): back_home()
     st.header("📝快速录课")
     s_df = fetch_feishu_data(TABLE_ID_STUDENTS)
-    active_s = sorted(s_df[s_df['状态'] == "在读/上课"]['姓名'].tolist()) if (not s_df.empty and '状态' in s_df.columns) else []
+    active_s = sorted(
+        s_df[s_df['状态'].isin(RECORDABLE_STATUSES)]['姓名'].dropna().unique().tolist()
+    ) if (not s_df.empty and '状态' in s_df.columns and '姓名' in s_df.columns) else []
     st.subheader("📝 新增录课")
     name = st.selectbox("学生姓名", active_s, key="in_name")
     date = st.date_input("上课日期", key="in_date")
@@ -569,6 +572,9 @@ elif st.session_state['menu_choice'] == "录入":
         hour = st.selectbox("课时", HOURS_OPTIONS, index=hour_idx, key=f"in_hour_{content}")
         submit = st.form_submit_button("确认录入")
         if submit:
+            if not name:
+                st.toast("⚠️ 请先选择学生姓名", icon="⚠️")
+                st.stop()
             real_time_record_df = fetch_feishu_data(TABLE_ID_RECORDS)
             duplicate = False
             if not real_time_record_df.empty:
@@ -972,3 +978,8 @@ elif st.session_state['menu_choice'] == "wordflow":
     if st.button("🏠 返回主菜单"): back_home()
     st.header("📖单词带背流程")
     st.markdown(f"21天抗遗忘复习节点：`{REVIEW_DAYS}`")
+```[cite: 2]
+
+主要改动点：
+- 新增 `RECORDABLE_STATUSES = ["在读/上课", "代课"]`，让「快速录课」下拉框同时包含代课学员，并做了 `dropna().unique()` 去重和空值保护[cite: 2]。
+- 在 `st.form_submit_button` 提交前加了 `if not name:` 拦截，避免 `active_s` 为空时误提交[cite: 2]。
