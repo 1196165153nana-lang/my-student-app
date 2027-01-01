@@ -33,9 +33,7 @@ TEMPLATE_KEYS = [
     ("阅读模板", "reading_template", "tpl_reading_area"),
     ("长难句模板", "sentence_template", "tpl_sentence_area"),
 ]
-DEFAULT_HOURS_BY_CONTENT = {
-    "长难句": 1.5,
-}
+DEFAULT_HOURS_BY_CONTENT = {}
 
 if 'menu_choice' not in st.session_state:
     st.session_state['menu_choice'] = "首页"
@@ -269,7 +267,7 @@ def get_content_tier_label(content):
 def calc_subtotal(row):
     """
     扣费小计逻辑：
-    - 常规按 课时 * 单价 计算（长难句 1.5 课时时为 1.5 * 50 = 75）
+    - 常规按 课时 * 单价 计算
     """
     hours = safe_float(row.get("课时", 0.0), 0.0)
     price = get_unit_price(row.get("学习内容", ""))
