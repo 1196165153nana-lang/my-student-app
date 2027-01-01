@@ -24,7 +24,7 @@ REVIEW_DAYS = [1, 2, 3, 5, 7, 9, 12, 14, 17, 21]
 LEARN_CONTENTS = ["单词", "大学单词", "雅思单词", "小学阅读", "初中阅读", "初中语法", "高中阅读", "高中完型", "长难句", "雅思", "托福", "四六级"]
 WORD_ONLY_CONTENTS = ["单词", "旧数据补录", "导入"]
 HOURS_OPTIONS = [float(x)/2 for x in range(1, 21)]
-STATUS_OPTIONS = ["在读/上课", "停课/休假", "结课/毕业", "更换教练"]
+STATUS_OPTIONS = ["在读/上课", "停课/休假", "结课/毕业", "更换教练", "代课"]
 GRADE_OPTIONS = ["未填写", "小学", "初一", "初二", "初三", "高一", "高二", "高三", "大学", "成人"]
 ANIMAL_EMOJIS = ["🐱", "🐶", "🦊", "🐼", "🐨", "🐯", "🐰", "🦆", "🐸", "🦁"]
 TEMPLATE_MARKER_NAME = "__FISHTEACHER_TEMPLATES__"
@@ -131,6 +131,23 @@ def safe_float(val, default=0.0):
 
 def get_default_hours(content, fallback=1.0):
     return DEFAULT_HOURS_BY_CONTENT.get(str(content).strip(), fallback)
+
+def format_student_name_with_status(name, status):
+    clean_name = str(name or "").strip()
+    if not clean_name:
+        return ""
+    suffix_map = {
+        "代课": "代课",
+        "结课/毕业": "结课",
+        "更换教练": "更换教练",
+        "停课/休假": "停课",
+    }
+    tag = suffix_map.get(str(status or "").strip())
+    if not tag:
+        return clean_name
+    if f"（{tag}）" in clean_name or f"({tag})" in clean_name:
+        return clean_name
+    return f"{clean_name}（{tag}）"
 
 def adjust_student_remaining_hours(student_name, delta_hours):
     if not student_name or student_name == TEMPLATE_MARKER_NAME:
@@ -673,12 +690,14 @@ elif st.session_state['menu_choice'] == "名册":
             info = st.text_area("基础档案信息")
             if st.form_submit_button("确认入库"):
                 if n:
+                    final_name = format_student_name_with_status(n, s)
                     fresh_student_df = fetch_feishu_data(TABLE_ID_STUDENTS)
-                    if not fresh_student_df.empty and n in fresh_student_df['姓名'].tolist():
-                        st.toast(f"⚠️ 学生【{n}】档案已存在，不可重复新建！", icon="⚠️")
+                    existing_names = set(fresh_student_df['姓名'].tolist()) if (not fresh_student_df.empty and '姓名' in fresh_student_df.columns) else set()
+                    if final_name in existing_names or n.strip() in existing_names:
+                        st.toast(f"⚠️ 学生【{final_name}】档案已存在，不可重复新建！", icon="⚠️")
                     else:
                         new_stu_fields = {
-                            "姓名": n,
+                            "姓名": final_name,
                             "年级": grade,
                             "状态": s,
                             "总课时": float(init_total_h),
@@ -692,7 +711,7 @@ elif st.session_state['menu_choice'] == "名册":
                             "record_id": record_id,"origin_fields": new_stu_fields
                         }
                         emoji = random.choice(ANIMAL_EMOJIS)
-                        st.toast(f"{emoji} 学员入库成功，下方可执行撤销", icon="✅")
+                        st.toast(f"{emoji} 学员【{final_name}】入库成功，下方可执行撤销", icon="✅")
                         time.sleep(1); st.rerun()
 
     if not stu_only_df.empty:
@@ -719,10 +738,12 @@ elif st.session_state['menu_choice'] == "名册":
                 if c1.button("💾 保存档案内容"):
                     added_h = float(nr) - float(old_rem_h)
                     final_total_h = float(nt) + added_h if added_h > 0 else float(nt)
+                    updated_name = format_student_name_with_status(ts, ns) if ns == "代课" else ts
                     update_feishu_record(
                         TABLE_ID_STUDENTS,
                         data['record_id'],
                         {
+                            "姓名": updated_name,
                             "年级": ng,
                             "状态": ns,
                             "总课时": final_total_h,
@@ -836,13 +857,7 @@ elif st.session_state['menu_choice'] == "导出":
 
             def display_name(s):
                 stat = stu_status_map.get(s, "")
-                if stat == "结课/毕业":
-                    return f"{s}(结课)"
-                elif stat == "更换教练":
-                    return f"{s}(更换教练)"
-                elif stat == "停课/休假":
-                    return f"{s}(停课)"
-                return s
+                return format_student_name_with_status(s, stat)
             csv_rows = []
             header_row = ["姓名","年级","总课时"] + sorted_date
             csv_rows.append(header_row)
