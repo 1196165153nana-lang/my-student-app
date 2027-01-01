@@ -245,20 +245,20 @@ def get_unit_price(content):
     """
     三档划分（按最新价目表）：
     - 45：初中阅读
-    - 50：高中阅读、高中完型、初中语法、长难句、雅思、托福、四六级
-    - 40：单词、大学单词、雅思单词、小学阅读、旧数据补录、导入
+    - 50：大学单词、雅思单词、高中阅读、高中完型、初中语法、长难句、雅思、托福、四六级
+    - 40：单词、小学阅读、旧数据补录、导入
     """
     s = str(content).strip()
     if s in ["初中阅读"]:
         return 45
-    if s in ["高中阅读", "高中完型", "初中语法", "长难句", "雅思", "托福", "四六级"]:
+    if s in ["大学单词", "雅思单词", "高中阅读", "高中完型", "初中语法", "长难句", "雅思", "托福", "四六级"]:
         return 50
-    if s in ["单词", "大学单词", "雅思单词", "小学阅读", "旧数据补录", "导入"]:
+    if s in ["单词", "小学阅读", "旧数据补录", "导入"]:
         return 40
     return 40
 
 def get_content_tier_label(content):
-    """按课型生成对应的档位标注，如：50档-长难句、50档-高中阅读、45档-初中阅读。"""
+    """按课型生成对应的档位标注，如：50档-雅思单词、50档-长难句、45档-初中阅读。"""
     s = str(content).strip()
     if not s:
         return "未填写"
@@ -435,7 +435,7 @@ elif st.session_state['menu_choice'] == "account":
         with col_stat:
             st.subheader("📋 学生月度统计")
             def merge_course_name(c):
-                if c in ["单词", "旧数据补录", "大学单词", "雅思单词", "导入"]:
+                if c in ["单词", "旧数据补录", "导入"]:
                     return "单词课(合并)"
                 return c
             m_df['统计课型'] = m_df['学习内容'].apply(merge_course_name)
@@ -866,6 +866,7 @@ elif st.session_state['menu_choice'] == "导出":
             st.subheader("📊 学生各课型档位课时总计")
 
             stu_label_h = defaultdict(lambda: defaultdict(float))
+            stu_tier50_h = defaultdict(float)
             all_labels_set = set()
 
             for _, row in df_month.iterrows():
@@ -875,6 +876,8 @@ elif st.session_state['menu_choice'] == "导出":
                 label = get_content_tier_label(content)
                 stu_label_h[sname][label] += h
                 all_labels_set.add(label)
+                if get_unit_price(content) == 50:
+                    stu_tier50_h[sname] += h
 
             ordered_labels = [get_content_tier_label(c) for c in LEARN_CONTENTS if get_content_tier_label(c) in all_labels_set]
             for extra_label in sorted(all_labels_set):
@@ -889,6 +892,7 @@ elif st.session_state['menu_choice'] == "导出":
                 }
                 for lbl in ordered_labels:
                     row_dict[lbl] = round(stu_label_h[s].get(lbl, 0.0), 1)
+                row_dict["50档合计"] = round(stu_tier50_h[s], 1)
                 row_dict["本月总课时"] = round(stu_total[s], 1)
                 summary_rows.append(row_dict)
 
